@@ -12,7 +12,6 @@ jobs:
         uses: geode-sdk/build-geode-mod@main
         with:
           sdk: nightly
-          platform: win
       - uses: actions/upload-artifact@v4
         with:
           name: blitzkrieg-plus

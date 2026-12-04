@@ -52,13 +52,14 @@ inline std::vector<float> parseFloats(std::string const& s) {
     return v;
 }
 
-class DeathsPopup : public Popup<Profile*> {
+class DeathsPopup : public Popup {
 protected:
     Profile* m_p = nullptr;
     std::set<int> m_open;
     CCNode* m_list = nullptr;
 
-    bool setup(Profile* p) override {
+    bool init(Profile* p) {
+        if (!Popup::init(340.f, 250.f)) return false;
         m_p = p;
         setTitle("Deaths");
         refresh();
@@ -101,14 +102,15 @@ protected:
 public:
     static DeathsPopup* create(Profile* p) {
         auto r = new DeathsPopup();
-        if (r->initAnchored(340.f, 250.f, p)) { r->autorelease(); return r; }
+        if (r->init(p)) { r->autorelease(); return r; }
         delete r; return nullptr;
     }
 };
 
-class BestPopup : public Popup<Profile*> {
+class BestPopup : public Popup {
 protected:
-    bool setup(Profile* p) override {
+    bool init(Profile* p) {
+        if (!Popup::init(300.f, 250.f)) return false;
         setTitle("Best runs");
         std::string t = "Best runs:\n";
         auto top = p->top(5);
@@ -126,12 +128,12 @@ protected:
 public:
     static BestPopup* create(Profile* p) {
         auto r = new BestPopup();
-        if (r->initAnchored(300.f, 250.f, p)) { r->autorelease(); return r; }
+        if (r->init(p)) { r->autorelease(); return r; }
         delete r; return nullptr;
     }
 };
 
-class EditPopup : public Popup<Profile*, int, std::vector<float>, std::string> {
+class EditPopup : public Popup {
 protected:
     Profile* m_p = nullptr;
     int m_levelID = 0;
@@ -145,7 +147,8 @@ protected:
         m_mainLayer->addChildAtPosition(in, Anchor::Center, {0, y});
         return in;
     }
-    bool setup(Profile* p, int levelID, std::vector<float> sp, std::string levelName) override {
+    bool init(Profile* p, int levelID, std::vector<float> sp, std::string levelName) {
+        if (!Popup::init(360.f, 290.f)) return false;
         m_p = p; m_levelID = levelID;
         setTitle(p ? "Edit profile" : "Create profile");
         Entry* e = nullptr;
@@ -199,19 +202,20 @@ protected:
 public:
     static EditPopup* create(Profile* p, int id, std::vector<float> sp, std::string lname) {
         auto r = new EditPopup();
-        if (r->initAnchored(360.f, 290.f, p, id, std::move(sp), std::move(lname))) { r->autorelease(); return r; }
+        if (r->init(p, id, std::move(sp), std::move(lname))) { r->autorelease(); return r; }
         delete r; return nullptr;
     }
 };
 
-class BlitzPopup : public Popup<Profile*> {
+class BlitzPopup : public Popup {
 protected:
     Profile* m_p = nullptr;
     int m_view = 1;
     CCNode* m_list = nullptr;
     CCLabelBMFont *m_stageLbl = nullptr, *m_info = nullptr;
 
-    bool setup(Profile* p) override {
+    bool init(Profile* p) {
+        if (!Popup::init(380.f, 280.f)) return false;
         m_p = p; m_view = p->stage;
         setTitle(p->name);
         auto left = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
@@ -274,14 +278,15 @@ protected:
 public:
     static BlitzPopup* create(Profile* p) {
         auto r = new BlitzPopup();
-        if (r->initAnchored(380.f, 280.f, p)) { r->autorelease(); return r; }
+        if (r->init(p)) { r->autorelease(); return r; }
         delete r; return nullptr;
     }
 };
 
-class LevelsPopup : public Popup<> {
+class LevelsPopup : public Popup {
 protected:
-    bool setup() override {
+    bool init() {
+        if (!Popup::init(360.f, 260.f)) return false;
         setTitle("Blitzkrieg levels");
         auto& st = Store::get();
         auto scroll = makeScroll({320, 190});
@@ -309,7 +314,7 @@ protected:
 public:
     static LevelsPopup* create() {
         auto r = new LevelsPopup();
-        if (r->initAnchored(360.f, 260.f)) { r->autorelease(); return r; }
+        if (r->init()) { r->autorelease(); return r; }
         delete r; return nullptr;
     }
 };

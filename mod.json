@@ -1,6 +1,6 @@
 {
-  "geode": "4.6.0",
-  "gd": { "win": "2.2074" },
+  "geode": "6.1.0",
+  "gd": { "win": "2.2091" },
   "id": "adumme.blitzkrieg-plus",
   "name": "Blitzkrieg Plus",
   "version": "v0.1.0",
