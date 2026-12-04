@@ -1,7 +1,7 @@
 #pragma once
 #include <Geode/Geode.hpp>
 #include <algorithm>
-#include <deque>
+#include <list>
 #include <functional>
 #include <map>
 #include <random>
@@ -54,6 +54,7 @@ struct Profile {
     int stage = 1;
     int sortMode = 0;                        // 0 descending, 1 ascending, 2 shuffled
     int seed = 1337;
+    bool autoSync = true;                    // follow the level's startpos objects
 
     int stageCount() const { return std::max(1, (int)points.size() - 1); }
 
@@ -119,6 +120,12 @@ struct Profile {
     }
 };
 
+inline bool approxEq(std::vector<float> const& a, std::vector<float> const& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); i++) if (std::abs(a[i] - b[i]) > 0.05f) return false;
+    return true;
+}
+
 struct Entry { int levelID = 0; std::string name; int emoji = 1; std::string profile; };
 
 inline std::vector<std::string> split(std::string const& s, char c) {
@@ -136,12 +143,20 @@ inline std::string clean(std::string s) { for (auto& c : s) if (c == '|' || c ==
 
 class Store {
 public:
-    std::deque<Profile> profiles;          // deque: pointers stay valid on push_back
+    std::list<Profile> profiles;           // list: pointers stay valid on push_back
+    int generation = 0;                    // bumped whenever profiles change, so open levels re-read them
     std::vector<Entry> entries;
     std::map<int, std::string> active;     // levelID -> profile name
 
     static Store& get() { static Store s; static bool loaded = false; if (!loaded) { loaded = true; s.load(); } return s; }
 
+    void remove(std::string const& n) {
+        profiles.remove_if([&](Profile const& p) { return p.name == n; });
+        entries.erase(std::remove_if(entries.begin(), entries.end(), [&](Entry const& e) { return e.profile == n; }), entries.end());
+        for (auto it = active.begin(); it != active.end();) { if (it->second == n) it = active.erase(it); else ++it; }
+        generation++;
+        save();
+    }
     Profile* find(std::string const& n) { for (auto& p : profiles) if (p.name == n) return &p; return nullptr; }
     Profile* forLevel(int id) {
         auto it = active.find(id);
@@ -153,7 +168,7 @@ public:
     void save() {
         std::ostringstream o;
         for (auto& p : profiles) {
-            o << "P|" << clean(p.name) << '|' << join(p.levelIDs) << '|' << join(p.points) << '|' << p.stage << '|' << p.sortMode << '\n';
+            o << "P|" << clean(p.name) << '|' << join(p.levelIDs) << '|' << join(p.points) << '|' << p.stage << '|' << p.sortMode << '|' << (int)p.autoSync << '\n';
             for (auto& b : p.boxes) o << "B|" << b.from << '|' << b.to << '|' << b.stage << '|' << b.attempts << '|' << b.seconds << '|' << (int)b.done << '\n';
             for (auto& r : p.runs) o << "R|" << r.from << '|' << r.to << '\n';
             o << "D|" << join(p.deaths) << '\n';
@@ -176,6 +191,7 @@ public:
                     cur->levelIDs.clear(); for (auto& s : split(f[2], ',')) if (!s.empty()) cur->levelIDs.push_back(std::stoi(s));
                     cur->points.clear(); for (auto& s : split(f[3], ',')) if (!s.empty()) cur->points.push_back(std::stof(s));
                     cur->stage = std::stoi(f[4]); cur->sortMode = std::stoi(f[5]);
+                    if (f.size() >= 7) cur->autoSync = f[6] == "1";
                 } else if (f[0] == "B" && cur && f.size() >= 7) {
                     Box b; b.from = std::stof(f[1]); b.to = std::stof(f[2]); b.stage = std::stoi(f[3]);
                     b.attempts = std::stoi(f[4]); b.seconds = std::stod(f[5]); b.done = f[6] == "1";

@@ -9,86 +9,105 @@
 using namespace geode::prelude;
 using namespace bk;
 
-static std::vector<float> detectStartposes(PlayLayer* pl) {
-    std::vector<float> v;
-    // NOTE: member name may differ between GD/Geode versions
-    for (auto* o : CCArrayExt<StartPosObject*>(pl->m_startPosObjects))
-        v.push_back(o->getPositionX() / pl->m_levelLength * 100.f);
-    std::sort(v.begin(), v.end());
-    return v;
-}
-
 class $modify(BKPlayLayer, PlayLayer) {
+    struct Tracked { Box* b = nullptr; bool counted = false; };
     struct Fields {
         Profile* prof = nullptr;
-        Box* box = nullptr;
+        std::vector<Tracked> tracked;          // boxes this run can complete
+        std::vector<std::string> pending;      // messages shown only after a death / level end
         float startPct = 0.f;
         bool needStart = false;
-        bool counting = false;
         bool valid = true;
-        std::string why;
+        int gen = -1;
         std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
-        CCLabelBMFont* hud = nullptr;
     };
+
+    float tolerance() { return (float)Mod::get()->getSettingValue<double>("tolerance"); }
+
+    // (re)find the profile bound to this level; also keeps boxes in sync with the level's startpos objects
+    void resolveProfile() {
+        auto& f = *m_fields.operator->();
+        auto& st = Store::get();
+        f.gen = st.generation;
+        f.tracked.clear();
+        int key = levelKey(m_level);
+        f.prof = st.forLevel(key);
+        f.needStart = f.prof != nullptr;
+        if (f.prof && f.prof->autoSync && !f.prof->levelIDs.empty() && f.prof->levelIDs[0] == key) {
+            auto sp = detectStartposes(this);
+            if (!sp.empty()) {
+                std::vector<float> pts{0.f}; pts.insert(pts.end(), sp.begin(), sp.end()); pts.push_back(100.f);
+                if (!approxEq(pts, f.prof->points)) {
+                    f.prof->points = pts;
+                    f.prof->generate();            // back to stage 1; deaths and best runs are kept
+                    st.save();
+                    Notification::create("Startposes changed: stages reset (deaths kept)", NotificationIcon::Info)->show();
+                }
+            }
+        }
+    }
+    void refreshIfChanged() {
+        if (m_fields->gen != Store::get().generation) resolveProfile();
+    }
+
+    // show queued messages in one toast (called on death / level end, never mid-run)
+    void flushNotes() {
+        auto& f = *m_fields.operator->();
+        if (f.pending.empty()) return;
+        std::string s;
+        for (auto& m : f.pending) { if (!s.empty()) s += "  |  "; s += m; }
+        f.pending.clear();
+        Notification::create(s, f.valid ? NotificationIcon::Success : NotificationIcon::Warning, 3.f)->show();
+    }
 
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
-        auto& f = *m_fields.operator->();
-        f.prof = Store::get().forLevel(levelKey(m_level));
-        f.hud = CCLabelBMFont::create("", "chatFont.fnt");
-        f.hud->setAnchorPoint({0.f, 1.f});
-        f.hud->setScale(.6f);
-        f.hud->setOpacity(190);
-        f.hud->setPosition({6.f, CCDirector::get()->getWinSize().height - 6.f});
-        m_uiLayer->addChild(f.hud, 100);
-        refreshHud();
-    }
-
-    void refreshHud() {
-        auto& f = *m_fields.operator->();
-        if (!f.hud) return;
-        if (!f.prof) { f.hud->setString(""); return; }
-        std::string s;
-        if (auto* b = f.prof->current())
-            s = fmt::format("Stage {}/{} | {} - {} | att {} ({}/{})", f.prof->stage, f.prof->stageCount(),
-                fmtPoint(b->from), fmtPoint(b->to), b->attempts, f.prof->stageDone(f.prof->stage), f.prof->stageTotal(f.prof->stage));
-        else s = "Blitzkrieg complete!";
-        if (!f.valid) s += "\nRUN INVALID: " + f.why;
-        f.hud->setString(s.c_str());
-        f.hud->setColor(f.valid ? ccColor3B{255, 255, 255} : ccColor3B{255, 80, 80});
+        resolveProfile();
     }
 
     void invalidate(char const* why) {
         auto& f = *m_fields.operator->();
         if (!f.valid) return;
-        f.valid = false; f.why = why;
-        refreshHud();
+        f.valid = false;
+        f.tracked.clear();
+        f.pending.push_back(std::string("Run not counted: ") + why);
     }
 
     void resetLevel() {
         PlayLayer::resetLevel();
+        refreshIfChanged();
         auto& f = *m_fields.operator->();
         if (!f.prof) return;
-        f.needStart = true; f.counting = false; f.box = nullptr;
+        flushNotes();
+        f.needStart = true; f.tracked.clear();
         f.valid = !m_isPracticeMode;
-        f.why = m_isPracticeMode ? "practice mode" : "";
         f.last = std::chrono::steady_clock::now();
-        refreshHud();
     }
 
+    // a run can complete every unfinished box of the current stage that starts at or after where the run began
     void beginRun() {
         auto& f = *m_fields.operator->();
         f.needStart = false;
         f.startPct = this->getCurrentPercent();
-        f.box = f.prof->current();
-        float tol = (float)Mod::get()->getSettingValue<double>("tolerance");
-        f.counting = f.valid && f.box && f.startPct <= f.box->from + tol;
-        if (f.counting) f.box->attempts++;
-        refreshHud();
+        f.tracked.clear();
+        if (!f.valid) return;
+        float tol = tolerance();
+        for (auto* b : f.prof->ordered(f.prof->stage))
+            if (!b->done && f.startPct <= b->from + tol) f.tracked.push_back({b, false});
+    }
+
+    void completeBox(Box* b) {
+        auto& f = *m_fields.operator->();
+        if (b->done) return;
+        b->done = true;
+        f.pending.push_back(fmt::format("Done: {} - {} ({} att)", fmtPoint(b->from), fmtPoint(b->to), b->attempts));
+        if (f.prof->advance()) f.pending.push_back(fmt::format("Stage {} unlocked!", f.prof->stage));
+        if (f.prof->finished()) f.pending.push_back("Blitzkrieg complete!");
     }
 
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
+        refreshIfChanged();
         auto& f = *m_fields.operator->();
         if (!f.prof || m_player1->m_isDead) return;
         auto now = std::chrono::steady_clock::now();
@@ -98,23 +117,18 @@ class $modify(BKPlayLayer, PlayLayer) {
         if (f.needStart) { beginRun(); return; }
         // speedhack: scheduler time scale must stay 1.0
         if (std::abs(CCDirector::get()->getScheduler()->getTimeScale() - 1.f) > 0.001f) invalidate("speedhack");
-        if (f.counting && f.valid) {
-            f.box->seconds += real;
-            float pct = this->getCurrentPercent();
-            if (f.box->to < 99.99f && pct >= f.box->to) completeBox();
+        if (!f.valid || f.tracked.empty()) return;
+        float pct = this->getCurrentPercent();
+        float tol = tolerance();
+        bool changed = false;
+        for (auto& t : f.tracked) {
+            auto* b = t.b;
+            if (b->done) continue;
+            if (!t.counted && pct >= b->from - tol) { t.counted = true; b->attempts++; }
+            if (t.counted && pct < b->to) b->seconds += real;
+            if (t.counted && b->to < 99.99f && pct >= b->to) { completeBox(b); changed = true; }
         }
-    }
-
-    void completeBox() {
-        auto& f = *m_fields.operator->();
-        if (!f.box || f.box->done) return;
-        f.box->done = true;
-        f.counting = false;
-        Notification::create(fmt::format("Done: {} - {} ({} att)", fmtPoint(f.box->from), fmtPoint(f.box->to), f.box->attempts), NotificationIcon::Success)->show();
-        if (f.prof->advance()) Notification::create(fmt::format("Stage {} unlocked!", f.prof->stage), NotificationIcon::Success)->show();
-        if (f.prof->finished()) Notification::create("Blitzkrieg complete!", NotificationIcon::Success)->show();
-        Store::get().save();
-        refreshHud();
+        if (changed) Store::get().save();
     }
 
     void recordRun(float to) {
@@ -127,13 +141,14 @@ class $modify(BKPlayLayer, PlayLayer) {
         bool wasDead = p->m_isDead;
         float pct = this->getCurrentPercent();
         PlayLayer::destroyPlayer(p, obj);
+        refreshIfChanged();
         auto& f = *m_fields.operator->();
         if (!f.prof || wasDead || obj == m_anticheatSpike || f.needStart) return;
         if (p->m_isDead) {
             if (f.valid) f.prof->deaths.push_back(pct);
             recordRun(pct);
             Store::get().save();
-            refreshHud();
+            flushNotes();                           // messages appear only now, after the death
         } else if (!m_isPracticeMode) {
             // a hazard collision was reported but the player survived: invincibility / noclip
             invalidate("noclip / invincibility");
@@ -141,11 +156,19 @@ class $modify(BKPlayLayer, PlayLayer) {
     }
 
     void levelComplete() {
+        refreshIfChanged();
         auto& f = *m_fields.operator->();
         if (f.prof && !f.needStart) {
-            if (f.counting && f.valid && f.box && f.box->to >= 99.99f) completeBox();
+            if (f.valid) {
+                for (auto& t : f.tracked) {
+                    if (t.b->done) continue;
+                    if (!t.counted) { t.counted = true; t.b->attempts++; }
+                    if (t.b->to >= 99.99f) completeBox(t.b);
+                }
+            }
             recordRun(100.f);
             Store::get().save();
+            flushNotes();
         }
         PlayLayer::levelComplete();
     }
@@ -169,9 +192,8 @@ class $modify(BKPause, PauseLayer) {
     void onBK(CCObject*) {
         auto pl = PlayLayer::get();
         if (!pl) return;
-        int id = levelKey(pl->m_level);
-        if (auto p = Store::get().forLevel(id)) BlitzPopup::create(p)->show();
-        else EditPopup::create(nullptr, id, detectStartposes(pl), pl->m_level->m_levelName)->show();
+        if (auto p = Store::get().forLevel(levelKey(pl->m_level))) BlitzPopup::create(p)->show();
+        else LevelsPopup::create()->show();   // no profile bound here: browse / create / bind
     }
 };
 
