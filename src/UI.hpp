@@ -26,6 +26,7 @@ inline ScrollLayer* makeScroll(CCSize size) {
 
 inline CCMenuItemSpriteExtra* btn(char const* text, int width, std::function<void()> cb) {
     auto spr = ButtonSprite::create(text, width, true, "bigFont.fnt", "GJ_button_01.png", 25.f, .6f);
+    spr->setScale(.75f);
     return CCMenuItemExt::createSpriteExtra(spr, [cb](CCMenuItemSpriteExtra*) { cb(); });
 }
 
@@ -97,7 +98,7 @@ protected:
         }
         scroll->m_contentLayer->updateLayout();
         scroll->scrollToTop();
-        m_mainLayer->addChildAtPosition(scroll, Anchor::Center, {-150, -100});
+        m_mainLayer->addChildAtPosition(scroll, Anchor::Center, {0, -8});
     }
 public:
     static DeathsPopup* create(Profile* p) {
@@ -140,7 +141,7 @@ protected:
     TextInput *m_name, *m_list, *m_emoji, *m_sp, *m_ids;
 
     TextInput* field(char const* title, float y, std::string const& val, char const* filter = nullptr) {
-        m_mainLayer->addChildAtPosition(label(title, "bigFont.fnt", .4f, {0, 0}, {0, .5f}), Anchor::Center, {-150, y + 16});
+        m_mainLayer->addChildAtPosition(label(title, "bigFont.fnt", .4f, {0, 0}, {0, .5f}), Anchor::Center, {-150, y + 24});
         auto in = TextInput::create(300, title);
         if (filter) in->setFilter(filter);
         in->setString(val);
@@ -148,7 +149,7 @@ protected:
         return in;
     }
     bool init(Profile* p, int levelID, std::vector<float> sp, std::string levelName) {
-        if (!Popup::init(360.f, 290.f)) return false;
+        if (!Popup::init(360.f, 320.f)) return false;
         m_p = p; m_levelID = levelID;
         setTitle(p ? "Edit profile" : "Create profile");
         Entry* e = nullptr;
@@ -156,11 +157,11 @@ protected:
         std::vector<float> pts;
         if (p) { for (size_t i = 1; i + 1 < p->points.size(); i++) pts.push_back(p->points[i]); } else pts = sp;
         std::string ids = p ? join(p->levelIDs) : std::to_string(levelID);
-        m_name  = field("Profile name", 85, p ? p->name : levelName);
-        m_list  = field("Name in level list", 40, e ? e->name : levelName);
-        m_emoji = field("Emoji number", -5, std::to_string(e ? e->emoji : 1), "0123456789");
-        m_sp    = field("Startpos % (comma separated)", -50, join(pts), "0123456789.,");
-        m_ids   = field("Bound level IDs (comma separated)", -95, ids, "0123456789,");
+        m_name  = field("Profile name", 100, p ? p->name : levelName);
+        m_list  = field("Name in level list", 48, e ? e->name : levelName);
+        m_emoji = field("Emoji number", -4, std::to_string(e ? e->emoji : 1), "0123456789");
+        m_sp    = field("Startpos % (comma separated)", -56, join(pts), "0123456789.,");
+        m_ids   = field("Bound level IDs (comma separated)", -108, ids, "-0123456789,");
         auto b = btn("Save", 70, [this] { onSave(); });
         m_buttonMenu->addChildAtPosition(b, Anchor::Bottom, {0, 22});
         return true;
@@ -229,16 +230,16 @@ protected:
         m_info = label("", "chatFont.fnt", .8f, {0, 0}, {.5f, .5f});
         m_mainLayer->addChildAtPosition(m_info, Anchor::Center, {0, 66});
 
-        m_buttonMenu->addChildAtPosition(btn("Best", 50, [this] { BestPopup::create(m_p)->show(); }), Anchor::Bottom, {-140, 22});
-        m_buttonMenu->addChildAtPosition(btn("Deaths", 60, [this] { DeathsPopup::create(m_p)->show(); }), Anchor::Bottom, {-75, 22});
-        m_buttonMenu->addChildAtPosition(btn("Sort", 45, [this] { m_p->sortMode = (m_p->sortMode + 1) % 3; if (m_p->sortMode == 2) m_p->seed = rand(); Store::get().save(); refresh(); }), Anchor::Bottom, {-15, 22});
-        m_buttonMenu->addChildAtPosition(btn("Edit", 45, [this] { EditPopup::create(m_p, m_p->levelIDs.empty() ? 0 : m_p->levelIDs[0], {}, m_p->name)->show(); }), Anchor::Bottom, {45, 22});
+        m_buttonMenu->addChildAtPosition(btn("Best", 50, [this] { BestPopup::create(m_p)->show(); }), Anchor::Bottom, {-128, 22});
+        m_buttonMenu->addChildAtPosition(btn("Deaths", 60, [this] { DeathsPopup::create(m_p)->show(); }), Anchor::Bottom, {-64, 22});
+        m_buttonMenu->addChildAtPosition(btn("Sort", 45, [this] { m_p->sortMode = (m_p->sortMode + 1) % 3; if (m_p->sortMode == 2) m_p->seed = rand(); Store::get().save(); refresh(); }), Anchor::Bottom, {0, 22});
+        m_buttonMenu->addChildAtPosition(btn("Edit", 45, [this] { EditPopup::create(m_p, m_p->levelIDs.empty() ? 0 : m_p->levelIDs[0], {}, m_p->name)->show(); }), Anchor::Bottom, {64, 22});
         m_buttonMenu->addChildAtPosition(btn("Reset", 55, [this] {
             geode::createQuickPopup("Reset", "Reset all stage progress for this profile?", "No", "Yes", [this](auto, bool yes) {
                 if (!yes) return;
                 m_p->resetProgress(); Store::get().save(); m_view = 1; refresh();
             });
-        }), Anchor::Bottom, {110, 22});
+        }), Anchor::Bottom, {128, 22});
         refresh();
         return true;
     }
@@ -254,7 +255,7 @@ protected:
         for (auto* b : m_p->ordered(m_view)) scroll->m_contentLayer->addChild(row(b));
         scroll->m_contentLayer->updateLayout();
         scroll->scrollToTop();
-        m_mainLayer->addChildAtPosition(scroll, Anchor::Center, {-170, -65});
+        m_mainLayer->addChildAtPosition(scroll, Anchor::Center, {0, -10});
     }
     CCNode* row(Box* b) {
         auto n = rowBase(340, 26, b->done ? 110 : 60);
@@ -308,7 +309,7 @@ protected:
         if (st.entries.empty()) m_mainLayer->addChildAtPosition(label("No levels yet.\nOpen a level, pause and press BK.", "chatFont.fnt", .9f, {0, 0}, {.5f, .5f}), Anchor::Center, {0, 0});
         scroll->m_contentLayer->updateLayout();
         scroll->scrollToTop();
-        m_mainLayer->addChildAtPosition(scroll, Anchor::Center, {-160, -105});
+        m_mainLayer->addChildAtPosition(scroll, Anchor::Center, {0, -10});
         return true;
     }
 public:

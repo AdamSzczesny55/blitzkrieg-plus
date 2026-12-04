@@ -34,7 +34,7 @@ class $modify(BKPlayLayer, PlayLayer) {
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
         auto& f = *m_fields.operator->();
-        f.prof = Store::get().forLevel(m_level->m_levelID.value());
+        f.prof = Store::get().forLevel(levelKey(m_level));
         f.hud = CCLabelBMFont::create("", "chatFont.fnt");
         f.hud->setAnchorPoint({0.f, 1.f});
         f.hud->setScale(.6f);
@@ -169,7 +169,7 @@ class $modify(BKPause, PauseLayer) {
     void onBK(CCObject*) {
         auto pl = PlayLayer::get();
         if (!pl) return;
-        int id = pl->m_level->m_levelID.value();
+        int id = levelKey(pl->m_level);
         if (auto p = Store::get().forLevel(id)) BlitzPopup::create(p)->show();
         else EditPopup::create(nullptr, id, detectStartposes(pl), pl->m_level->m_levelName)->show();
     }

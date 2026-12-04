@@ -2,6 +2,7 @@
 #include <Geode/Geode.hpp>
 #include <algorithm>
 #include <deque>
+#include <functional>
 #include <map>
 #include <random>
 #include <sstream>
@@ -9,6 +10,13 @@
 using namespace geode::prelude;
 
 namespace bk {
+
+// Unsaved / editor levels have ID 0, so derive a stable negative key from the name.
+inline int levelKey(GJGameLevel* l) {
+    int id = l->m_levelID.value();
+    if (id != 0) return id;
+    return -(int)(std::hash<std::string>{}(std::string(l->m_levelName)) % 1000000000u) - 1;
+}
 
 struct Run { float from = 0, to = 0; };
 
