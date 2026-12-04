@@ -154,12 +154,17 @@ class $modify(BKPlayLayer, PlayLayer) {
 class $modify(BKPause, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
-        auto menu = this->getChildByID("right-button-menu");
-        if (!menu) return;
-        auto spr = ButtonSprite::create("BK", 30, true, "bigFont.fnt", "GJ_button_01.png", 30.f, .6f);
+        // 2.209 redesigned the pause menu, so don't rely on its node IDs:
+        // add our own menu in the right-hand button column, under the last vanilla button.
+        auto win = CCDirector::get()->getWinSize();
+        auto top = CCLabelBMFont::create("BK", "bigFont.fnt");
+        auto spr = CircleButtonSprite::create(top, CircleBaseColor::Green, CircleBaseSize::Small);
         auto b = CCMenuItemSpriteExtra::create(spr, this, menu_selector(BKPause::onBK));
+        auto menu = CCMenu::create();
+        menu->setID("bk-menu"_spr);
+        menu->setPosition({win.width - 36.f, win.height * 0.365f});
         menu->addChild(b);
-        menu->updateLayout();
+        this->addChild(menu, 100);
     }
     void onBK(CCObject*) {
         auto pl = PlayLayer::get();
