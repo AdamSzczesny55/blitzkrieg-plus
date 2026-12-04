@@ -33,7 +33,7 @@ class $modify(BKPlayLayer, PlayLayer) {
 
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
-        auto& f = *m_fields;
+        auto& f = *m_fields.operator->();
         f.prof = Store::get().forLevel(m_level->m_levelID.value());
         f.hud = CCLabelBMFont::create("", "chatFont.fnt");
         f.hud->setAnchorPoint({0.f, 1.f});
@@ -45,7 +45,7 @@ class $modify(BKPlayLayer, PlayLayer) {
     }
 
     void refreshHud() {
-        auto& f = *m_fields;
+        auto& f = *m_fields.operator->();
         if (!f.hud) return;
         if (!f.prof) { f.hud->setString(""); return; }
         std::string s;
@@ -59,7 +59,7 @@ class $modify(BKPlayLayer, PlayLayer) {
     }
 
     void invalidate(char const* why) {
-        auto& f = *m_fields;
+        auto& f = *m_fields.operator->();
         if (!f.valid) return;
         f.valid = false; f.why = why;
         refreshHud();
@@ -67,7 +67,7 @@ class $modify(BKPlayLayer, PlayLayer) {
 
     void resetLevel() {
         PlayLayer::resetLevel();
-        auto& f = *m_fields;
+        auto& f = *m_fields.operator->();
         if (!f.prof) return;
         f.needStart = true; f.counting = false; f.box = nullptr;
         f.valid = !m_isPracticeMode;
@@ -77,7 +77,7 @@ class $modify(BKPlayLayer, PlayLayer) {
     }
 
     void beginRun() {
-        auto& f = *m_fields;
+        auto& f = *m_fields.operator->();
         f.needStart = false;
         f.startPct = this->getCurrentPercent();
         f.box = f.prof->current();
@@ -89,7 +89,7 @@ class $modify(BKPlayLayer, PlayLayer) {
 
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
-        auto& f = *m_fields;
+        auto& f = *m_fields.operator->();
         if (!f.prof || m_player1->m_isDead) return;
         auto now = std::chrono::steady_clock::now();
         double real = std::chrono::duration<double>(now - f.last).count();
@@ -106,7 +106,7 @@ class $modify(BKPlayLayer, PlayLayer) {
     }
 
     void completeBox() {
-        auto& f = *m_fields;
+        auto& f = *m_fields.operator->();
         if (!f.box || f.box->done) return;
         f.box->done = true;
         f.counting = false;
@@ -118,7 +118,7 @@ class $modify(BKPlayLayer, PlayLayer) {
     }
 
     void recordRun(float to) {
-        auto& f = *m_fields;
+        auto& f = *m_fields.operator->();
         if (!f.valid || to - f.startPct < 10.f) return;
         f.prof->runs.push_back({f.startPct, to});
     }
@@ -127,7 +127,7 @@ class $modify(BKPlayLayer, PlayLayer) {
         bool wasDead = p->m_isDead;
         float pct = this->getCurrentPercent();
         PlayLayer::destroyPlayer(p, obj);
-        auto& f = *m_fields;
+        auto& f = *m_fields.operator->();
         if (!f.prof || wasDead || obj == m_anticheatSpike || f.needStart) return;
         if (p->m_isDead) {
             if (f.valid) f.prof->deaths.push_back(pct);
@@ -141,7 +141,7 @@ class $modify(BKPlayLayer, PlayLayer) {
     }
 
     void levelComplete() {
-        auto& f = *m_fields;
+        auto& f = *m_fields.operator->();
         if (f.prof && !f.needStart) {
             if (f.counting && f.valid && f.box && f.box->to >= 99.99f) completeBox();
             recordRun(100.f);

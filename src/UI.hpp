@@ -80,7 +80,7 @@ protected:
             auto row = rowBase(300, h);
             row->addChild(label(fmt::format("{}% x{}", pct, v.size()), "bigFont.fnt", .5f, {10, h - 12}));
             if (open) {
-                auto area = TextArea::create(decimals, "chatFont.fnt", .8f, 270, {0, 1}, 12, false);
+                auto area = TextArea::create(decimals, "chatFont.fnt", .8f, 270, {0, 1}, 12, false, 0);
                 area->setAnchorPoint({0, 1}); area->setPosition({10, h - 22});
                 row->addChild(area);
             }
@@ -121,7 +121,7 @@ protected:
             t += fmt::format("\nLevel done in {} run{}!\n", cover.size(), cover.size() == 1 ? "" : "s");
             for (auto& r : cover) t += "* " + fmtRun(r.from, r.to) + "\n";
         }
-        auto area = TextArea::create(t, "chatFont.fnt", 1.f, 260, {.5f, .5f}, 18, false);
+        auto area = TextArea::create(t, "chatFont.fnt", 1.f, 260, {.5f, .5f}, 18, false, 0);
         m_mainLayer->addChildAtPosition(area, Anchor::Center, {0, -10});
         return true;
     }
