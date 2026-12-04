@@ -1,0 +1,19 @@
+{
+  "geode": "4.6.0",
+  "gd": { "win": "2.2074" },
+  "id": "adumme.blitzkrieg-plus",
+  "name": "Blitzkrieg Plus",
+  "version": "v0.1.0",
+  "developer": "adumme",
+  "description": "Blitzkrieg-style run planner with profiles, stages, best runs and a level list.",
+  "settings": {
+    "tolerance": {
+      "type": "float",
+      "name": "Start tolerance (%)",
+      "description": "How far after a box's start % a run may begin and still count as an attempt.",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 5.0
+    }
+  }
+}

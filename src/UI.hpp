@@ -1,0 +1,317 @@
+#pragma once
+#include "Data.hpp"
+#include <Geode/ui/Popup.hpp>
+#include <Geode/ui/TextInput.hpp>
+#include <Geode/ui/ScrollLayer.hpp>
+#include <Geode/ui/TextArea.hpp>
+#include <Geode/ui/Notification.hpp>
+#include <Geode/utils/cocos.hpp>
+#include <functional>
+#include <set>
+
+namespace bk {
+
+// GD emoji frames: frame names are a best guess, falls back to a default icon.
+inline CCSprite* emojiSprite(int id) {
+    for (auto const& n : std::vector<std::string>{fmt::format("emoji_{:02}.png", id), fmt::format("emoji_{:03}.png", id), fmt::format("emoji{:02}.png", id)})
+        if (auto f = CCSpriteFrameCache::get()->spriteFrameByName(n.c_str())) return CCSprite::createWithSpriteFrame(f);
+    return CCSprite::createWithSpriteFrameName("GJ_likeBtn_001.png");
+}
+
+inline ScrollLayer* makeScroll(CCSize size) {
+    auto s = ScrollLayer::create(size);
+    s->m_contentLayer->setLayout(ColumnLayout::create()->setAxisReverse(true)->setAxisAlignment(AxisAlignment::End)->setAutoGrowAxis(size.height)->setGap(3.f));
+    return s;
+}
+
+inline CCMenuItemSpriteExtra* btn(char const* text, int width, std::function<void()> cb) {
+    auto spr = ButtonSprite::create(text, width, true, "bigFont.fnt", "GJ_button_01.png", 25.f, .6f);
+    return CCMenuItemExt::createSpriteExtra(spr, [cb](CCMenuItemSpriteExtra*) { cb(); });
+}
+
+inline CCLabelBMFont* label(std::string const& t, char const* font, float scale, CCPoint pos, CCPoint anchor = {0, .5f}) {
+    auto l = CCLabelBMFont::create(t.c_str(), font);
+    l->setScale(scale); l->setAnchorPoint(anchor); l->setPosition(pos);
+    return l;
+}
+
+inline CCNode* rowBase(float w, float h, int opacity = 60) {
+    auto n = CCNode::create();
+    n->setContentSize({w, h});
+    auto bg = CCScale9Sprite::create("square02b_001.png");
+    bg->setColor({0, 0, 0}); bg->setOpacity(opacity);
+    bg->setScale(.5f); bg->setContentSize({w * 2, h * 2});
+    bg->setPosition({w / 2, h / 2});
+    n->addChild(bg);
+    return n;
+}
+
+inline std::vector<float> parseFloats(std::string const& s) {
+    std::vector<float> v;
+    for (auto& p : split(s, ',')) { try { if (!p.empty()) v.push_back(std::stof(p)); } catch (...) {} }
+    return v;
+}
+
+class DeathsPopup : public Popup<Profile*> {
+protected:
+    Profile* m_p = nullptr;
+    std::set<int> m_open;
+    CCNode* m_list = nullptr;
+
+    bool setup(Profile* p) override {
+        m_p = p;
+        setTitle("Deaths");
+        refresh();
+        return true;
+    }
+    void refresh() {
+        if (m_list) m_list->removeFromParent();
+        std::map<int, std::vector<float>> groups;
+        for (float d : m_p->deaths) groups[(int)std::floor(d)].push_back(d);
+        auto scroll = makeScroll({300, 200});
+        m_list = scroll;
+        for (auto it = groups.rbegin(); it != groups.rend(); ++it) {
+            int pct = it->first; auto& v = it->second;
+            bool open = m_open.count(pct) > 0;
+            std::string decimals;
+            if (open) { auto s = v; std::sort(s.begin(), s.end()); for (float d : s) decimals += fmt::format("{:.2f}%  ", d); }
+            float h = open ? 28.f + 12.f * std::ceil(decimals.size() / 48.f) : 24.f;
+            auto row = rowBase(300, h);
+            row->addChild(label(fmt::format("{}% x{}", pct, v.size()), "bigFont.fnt", .5f, {10, h - 12}));
+            if (open) {
+                auto area = TextArea::create(decimals, "chatFont.fnt", .8f, 270, {0, 1}, 12, false);
+                area->setAnchorPoint({0, 1}); area->setPosition({10, h - 22});
+                row->addChild(area);
+            }
+            auto menu = CCMenu::create(); menu->setPosition({0, 0});
+            auto arrow = CCSprite::createWithSpriteFrameName(open ? "edit_upBtn_001.png" : "edit_downBtn_001.png");
+            arrow->setScale(.8f);
+            auto b = CCMenuItemExt::createSpriteExtra(arrow, [this, pct](CCMenuItemSpriteExtra*) {
+                if (m_open.count(pct)) m_open.erase(pct); else m_open.insert(pct);
+                this->refresh();
+            });
+            b->setPosition({280, h - 12});
+            menu->addChild(b); row->addChild(menu);
+            scroll->m_contentLayer->addChild(row);
+        }
+        scroll->m_contentLayer->updateLayout();
+        scroll->scrollToTop();
+        m_mainLayer->addChildAtPosition(scroll, Anchor::Center, {-150, -100});
+    }
+public:
+    static DeathsPopup* create(Profile* p) {
+        auto r = new DeathsPopup();
+        if (r->initAnchored(340.f, 250.f, p)) { r->autorelease(); return r; }
+        delete r; return nullptr;
+    }
+};
+
+class BestPopup : public Popup<Profile*> {
+protected:
+    bool setup(Profile* p) override {
+        setTitle("Best runs");
+        std::string t = "Best runs:\n";
+        auto top = p->top(5);
+        if (top.empty()) t += "(none yet - runs of 10%+ are recorded)\n";
+        for (auto& r : top) t += fmtRun(r.from, r.to) + "\n";
+        auto cover = p->bestCover();
+        if (!cover.empty()) {
+            t += fmt::format("\nLevel done in {} run{}!\n", cover.size(), cover.size() == 1 ? "" : "s");
+            for (auto& r : cover) t += "* " + fmtRun(r.from, r.to) + "\n";
+        }
+        auto area = TextArea::create(t, "chatFont.fnt", 1.f, 260, {.5f, .5f}, 18, false);
+        m_mainLayer->addChildAtPosition(area, Anchor::Center, {0, -10});
+        return true;
+    }
+public:
+    static BestPopup* create(Profile* p) {
+        auto r = new BestPopup();
+        if (r->initAnchored(300.f, 250.f, p)) { r->autorelease(); return r; }
+        delete r; return nullptr;
+    }
+};
+
+class EditPopup : public Popup<Profile*, int, std::vector<float>, std::string> {
+protected:
+    Profile* m_p = nullptr;
+    int m_levelID = 0;
+    TextInput *m_name, *m_list, *m_emoji, *m_sp, *m_ids;
+
+    TextInput* field(char const* title, float y, std::string const& val, char const* filter = nullptr) {
+        m_mainLayer->addChildAtPosition(label(title, "bigFont.fnt", .4f, {0, 0}, {0, .5f}), Anchor::Center, {-150, y + 16});
+        auto in = TextInput::create(300, title);
+        if (filter) in->setFilter(filter);
+        in->setString(val);
+        m_mainLayer->addChildAtPosition(in, Anchor::Center, {0, y});
+        return in;
+    }
+    bool setup(Profile* p, int levelID, std::vector<float> sp, std::string levelName) override {
+        m_p = p; m_levelID = levelID;
+        setTitle(p ? "Edit profile" : "Create profile");
+        Entry* e = nullptr;
+        if (p) for (auto& x : Store::get().entries) if (x.profile == p->name) e = &x;
+        std::vector<float> pts;
+        if (p) { for (size_t i = 1; i + 1 < p->points.size(); i++) pts.push_back(p->points[i]); } else pts = sp;
+        std::string ids = p ? join(p->levelIDs) : std::to_string(levelID);
+        m_name  = field("Profile name", 85, p ? p->name : levelName);
+        m_list  = field("Name in level list", 40, e ? e->name : levelName);
+        m_emoji = field("Emoji number", -5, std::to_string(e ? e->emoji : 1), "0123456789");
+        m_sp    = field("Startpos % (comma separated)", -50, join(pts), "0123456789.,");
+        m_ids   = field("Bound level IDs (comma separated)", -95, ids, "0123456789,");
+        auto b = btn("Save", 70, [this] { onSave(); });
+        m_buttonMenu->addChildAtPosition(b, Anchor::Bottom, {0, 22});
+        return true;
+    }
+    void onSave() {
+        auto& st = Store::get();
+        std::string name = m_name->getString();
+        if (name.empty()) { Notification::create("Name required", NotificationIcon::Error)->show(); return; }
+        if (auto other = st.find(name); other && other != m_p) { Notification::create("Name already used", NotificationIcon::Error)->show(); return; }
+        std::vector<float> sp;
+        for (float v : parseFloats(m_sp->getString())) if (v > 0.f && v < 100.f) sp.push_back(v);
+        std::sort(sp.begin(), sp.end());
+        sp.erase(std::unique(sp.begin(), sp.end()), sp.end());
+        std::vector<float> pts{0.f}; pts.insert(pts.end(), sp.begin(), sp.end()); pts.push_back(100.f);
+        std::vector<int> ids;
+        for (float v : parseFloats(m_ids->getString())) ids.push_back((int)v);
+        if (ids.empty()) ids.push_back(m_levelID);
+        Profile* p = m_p;
+        std::string old;
+        if (!p) { st.profiles.emplace_back(); p = &st.profiles.back(); p->points = pts; p->generate(); }
+        else { old = p->name; if (p->points != pts) { p->points = pts; p->generate(); } }
+        p->name = name;
+        if (!old.empty()) {
+            for (auto& e : st.entries) if (e.profile == old) e.profile = name;
+            for (auto& [k, v] : st.active) if (v == old) v = name;
+        }
+        p->levelIDs = ids;
+        for (int id : ids) st.active[id] = name;
+        Entry* e = nullptr;
+        for (auto& x : st.entries) if (x.profile == name) e = &x;
+        if (!e) { st.entries.push_back({}); e = &st.entries.back(); }
+        e->profile = name; e->levelID = ids[0];
+        std::string ln = m_list->getString(); e->name = ln.empty() ? name : ln;
+        auto em = parseFloats(m_emoji->getString()); e->emoji = em.empty() ? 1 : (int)em[0];
+        st.save();
+        Notification::create("Profile saved (re-enter the level to apply)", NotificationIcon::Success)->show();
+        this->onClose(nullptr);
+    }
+public:
+    static EditPopup* create(Profile* p, int id, std::vector<float> sp, std::string lname) {
+        auto r = new EditPopup();
+        if (r->initAnchored(360.f, 290.f, p, id, std::move(sp), std::move(lname))) { r->autorelease(); return r; }
+        delete r; return nullptr;
+    }
+};
+
+class BlitzPopup : public Popup<Profile*> {
+protected:
+    Profile* m_p = nullptr;
+    int m_view = 1;
+    CCNode* m_list = nullptr;
+    CCLabelBMFont *m_stageLbl = nullptr, *m_info = nullptr;
+
+    bool setup(Profile* p) override {
+        m_p = p; m_view = p->stage;
+        setTitle(p->name);
+        auto left = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
+        auto right = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png"); right->setFlipX(true);
+        auto lb = CCMenuItemExt::createSpriteExtra(left, [this](CCMenuItemSpriteExtra*) { if (m_view > 1) { m_view--; refresh(); } });
+        auto rb = CCMenuItemExt::createSpriteExtra(right, [this](CCMenuItemSpriteExtra*) { if (m_view < m_p->stageCount()) { m_view++; refresh(); } });
+        m_buttonMenu->addChildAtPosition(lb, Anchor::Center, {-120, 92});
+        m_buttonMenu->addChildAtPosition(rb, Anchor::Center, {120, 92});
+        m_stageLbl = label("", "bigFont.fnt", .6f, {0, 0}, {.5f, .5f});
+        m_mainLayer->addChildAtPosition(m_stageLbl, Anchor::Center, {0, 92});
+        m_info = label("", "chatFont.fnt", .8f, {0, 0}, {.5f, .5f});
+        m_mainLayer->addChildAtPosition(m_info, Anchor::Center, {0, 66});
+
+        m_buttonMenu->addChildAtPosition(btn("Best", 50, [this] { BestPopup::create(m_p)->show(); }), Anchor::Bottom, {-140, 22});
+        m_buttonMenu->addChildAtPosition(btn("Deaths", 60, [this] { DeathsPopup::create(m_p)->show(); }), Anchor::Bottom, {-75, 22});
+        m_buttonMenu->addChildAtPosition(btn("Sort", 45, [this] { m_p->sortMode = (m_p->sortMode + 1) % 3; if (m_p->sortMode == 2) m_p->seed = rand(); Store::get().save(); refresh(); }), Anchor::Bottom, {-15, 22});
+        m_buttonMenu->addChildAtPosition(btn("Edit", 45, [this] { EditPopup::create(m_p, m_p->levelIDs.empty() ? 0 : m_p->levelIDs[0], {}, m_p->name)->show(); }), Anchor::Bottom, {45, 22});
+        m_buttonMenu->addChildAtPosition(btn("Reset", 55, [this] {
+            geode::createQuickPopup("Reset", "Reset all stage progress for this profile?", "No", "Yes", [this](auto, bool yes) {
+                if (!yes) return;
+                m_p->resetProgress(); Store::get().save(); m_view = 1; refresh();
+            });
+        }), Anchor::Bottom, {110, 22});
+        refresh();
+        return true;
+    }
+    void updateHeader() {
+        m_stageLbl->setString(fmt::format("Stage {}/{}{}", m_view, m_p->stageCount(), m_view == m_p->stage ? "" : (m_view < m_p->stage ? " (done)" : "")).c_str());
+        m_info->setString(fmt::format("Done {}/{}   Attempts: {}   Time: {}", m_p->stageDone(m_view), m_p->stageTotal(m_view), m_p->stageAttempts(m_view), fmtTime(m_p->stageSeconds(m_view))).c_str());
+    }
+    void refresh() {
+        updateHeader();
+        if (m_list) m_list->removeFromParent();
+        auto scroll = makeScroll({340, 110});
+        m_list = scroll;
+        for (auto* b : m_p->ordered(m_view)) scroll->m_contentLayer->addChild(row(b));
+        scroll->m_contentLayer->updateLayout();
+        scroll->scrollToTop();
+        m_mainLayer->addChildAtPosition(scroll, Anchor::Center, {-170, -65});
+    }
+    CCNode* row(Box* b) {
+        auto n = rowBase(340, 26, b->done ? 110 : 60);
+        auto l = label(fmtPoint(b->from) + " - " + fmtPoint(b->to), "bigFont.fnt", .5f, {10, 13});
+        if (b->done) l->setColor({90, 255, 90});
+        n->addChild(l);
+        n->addChild(label(fmt::format("Att: {}", b->attempts), "chatFont.fnt", .8f, {170, 13}));
+        n->addChild(label(fmtTime(b->seconds), "chatFont.fnt", .8f, {240, 13}));
+        auto menu = CCMenu::create(); menu->setPosition({0, 0});
+        auto t = CCMenuItemExt::createTogglerWithStandardSprites(.5f, [this, b](CCMenuItemToggler* tg) {
+            b->done = !tg->isToggled();           // callback fires before the toggle flips
+            m_p->advance();
+            Store::get().save();
+            updateHeader();
+        });
+        t->toggle(b->done);
+        t->setPosition({318, 13});
+        menu->addChild(t); n->addChild(menu);
+        return n;
+    }
+public:
+    static BlitzPopup* create(Profile* p) {
+        auto r = new BlitzPopup();
+        if (r->initAnchored(380.f, 280.f, p)) { r->autorelease(); return r; }
+        delete r; return nullptr;
+    }
+};
+
+class LevelsPopup : public Popup<> {
+protected:
+    bool setup() override {
+        setTitle("Blitzkrieg levels");
+        auto& st = Store::get();
+        auto scroll = makeScroll({320, 190});
+        for (auto& e : st.entries) {
+            auto p = st.find(e.profile);
+            if (!p) continue;
+            auto row = rowBase(320, 34);
+            auto em = emojiSprite(e.emoji);
+            em->setScale(std::min(24.f / em->getContentWidth(), 24.f / em->getContentHeight()));
+            em->setPosition({20, 17}); row->addChild(em);
+            row->addChild(label(e.name, "bigFont.fnt", .5f, {40, 23}));
+            row->addChild(label(fmt::format("Stage {}/{}  |  Done {}/{}  |  Att {}", p->stage, p->stageCount(), p->stageDone(p->stage), p->stageTotal(p->stage), p->stageAttempts(p->stage)), "chatFont.fnt", .7f, {40, 9}));
+            auto menu = CCMenu::create(); menu->setPosition({0, 0});
+            auto name = e.profile;
+            auto open = btn("Open", 45, [name] { if (auto pr = Store::get().find(name)) BlitzPopup::create(pr)->show(); });
+            open->setPosition({285, 17}); menu->addChild(open); row->addChild(menu);
+            scroll->m_contentLayer->addChild(row);
+        }
+        if (st.entries.empty()) m_mainLayer->addChildAtPosition(label("No levels yet.\nOpen a level, pause and press BK.", "chatFont.fnt", .9f, {0, 0}, {.5f, .5f}), Anchor::Center, {0, 0});
+        scroll->m_contentLayer->updateLayout();
+        scroll->scrollToTop();
+        m_mainLayer->addChildAtPosition(scroll, Anchor::Center, {-160, -105});
+        return true;
+    }
+public:
+    static LevelsPopup* create() {
+        auto r = new LevelsPopup();
+        if (r->initAnchored(360.f, 260.f)) { r->autorelease(); return r; }
+        delete r; return nullptr;
+    }
+};
+
+} // namespace bk
